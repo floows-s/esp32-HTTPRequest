@@ -102,38 +102,47 @@ bool HTTPRequest::is_https_url(const std::string& url){
     return url.starts_with("https://");
 }
 
-const std::string& HTTPRequest::get_ssl_cert(const std::string& url){
+std::string HTTPRequest::extract_host_from_url(const std::string& url){
     static const std::string empty_string = "";
     
     /*
         Regex explanation
-        Regex: ^(?:https:\/\/)?(?:www\\.)?(?!http)([a-zA-Z0-9.-]+)
         Capture host or ip-adress from URL.
         Examples: 
+                - http://example.com -> example.com
                 - https://www.example.com/test -> example.com
                 - https://example.com/test -> example.com
                 - https://example.com -> example.com
                 - https://192.168.3/test -> 192.168.3
-        Note: a url with http (NOT S) will resolve to a empty value.
     */
 
-    // Extract host from URL
-    std::regex rgx("^(?:https:\/\/)?(?:www\.)?(?!http)([a-zA-Z0-9.-]+)");
+    const std::regex rgx("^(?:http(?:s)?:\/\/)?(?:www\.)?([a-zA-Z0-9.-]+)");
     std::smatch match;
     if(!std::regex_search(url, match, rgx)){
-        ESP_LOGE(m_log_tag, "Error: Couldnt extract host from given URL while searching for a SSL certificate");
+        ESP_LOGE(m_log_tag, "Error: Couldnt extract host from given URL");
         ESP_LOGE(m_log_tag, "Given URL: %s", url.c_str());
-
-        // Give tip about http url
-        if(!is_https_url(url)){
-            ESP_LOGW(m_log_tag, "Tip: The given URL uses the HTTP protocol which doesnt require a SSL certificate.");
-        }
-
         return empty_string;
     }
 
-    // Grab first result (There should only be one...)
-    const std::string& host = match[1];
+    // Return first result (There should only be one...)
+    return match[1];
+}
+
+const std::string& HTTPRequest::get_ssl_cert(const std::string& url){
+    static const std::string empty_string = "";
+
+    // Give tip about HTTP url
+    if(!is_https_url(url)){
+        ESP_LOGW(m_log_tag, "Tip: The given URL uses the HTTP protocol which doesnt require a SSL certificate.");
+    }
+
+    // Extract host from URL
+    const std::string host = extract_host_from_url(url);
+    if(host.empty()){
+        ESP_LOGE(m_log_tag, "Error: Failed to get SSl certificate. Extracted host from URL is an empty string.");
+        ESP_LOGE(m_log_tag, "Given URL: %s", url.c_str());
+        return empty_string;
+    }
 
     // Look up entry in ssl_certs map
     const auto cert_it = s_ssl_certs.find(host);
@@ -156,11 +165,10 @@ const std::string& HTTPRequest::get_ssl_cert(const std::string& url){
 }
 
 void HTTPRequest::add_ssl_cert(std::string host, const std::string& cert) {
-    // Remove www. prefix
-    const std::string www_prefix = "www.";
-    if(host.starts_with(www_prefix)){
-        host = host.substr(www_prefix.length()); 
-    }
+    // Sanitize input
+    // When host = "https://www.example.com" -> "example.com"
+    // Or   host = "www.example.com"         -> "example.com" 
+    host = extract_host_from_url(host);
 
     // Add SSL cert
     s_ssl_certs.insert({host, cert});

@@ -28,6 +28,7 @@ public:
     /// @brief Send request and block until getting a response or error/timeout.
     esp_err_t send_and_wait_for_response();
     static bool is_https_url(const std::string& url);
+    static std::string extract_host_from_url(const std::string& url);
 
     /* GETTERS AND SETTERS */
     std::string get_response() const { return m_response; }
